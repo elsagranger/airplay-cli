@@ -65,6 +65,8 @@ typedef uint32_t ap2_remote_controls_t;
      AP2_REMOTE_CONTROL(AP2_REMOTE_COMMAND_NEXT) |      \
      AP2_REMOTE_CONTROL(AP2_REMOTE_COMMAND_PREVIOUS) |  \
      AP2_REMOTE_CONTROL(AP2_REMOTE_COMMAND_SEEK))
+/* Device-reported absolute volume, normalized to [0, 1]. */
+typedef void (*ap2_remote_volume_cb_t)(double volume, void *userdata);
 
 static inline const char *ap2_remote_command_name(ap2_remote_command_t command)
 {

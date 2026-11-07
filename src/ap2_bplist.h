@@ -110,6 +110,12 @@ int ap2_bplist_get_root_string(const uint8_t *data, size_t len, const char *key,
 /* Returns 1 when the root dictionary holds the key (any value type), else 0. */
 int ap2_bplist_has_root_key(const uint8_t *data, size_t len, const char *key);
 
+/* Read a real/integer from the root dictionary. Only when the key is absent,
+ * try its direct child in fallback_dict (if non-NULL). No recursive lookup;
+ * booleans and other types are rejected. */
+int ap2_bplist_get_root_number(const uint8_t *data, size_t len, const char *key,
+                               const char *fallback_dict, double *out);
+
 #ifdef __cplusplus
 }
 #endif

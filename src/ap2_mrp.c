@@ -176,6 +176,8 @@ struct ap2_mrp_ctx {
     ap2_remote_controls_t controls;   /* commands advertised */
     bool shuffle;                     /* shuffle state advertised */
     ap2_remote_repeat_t repeat;       /* repeat mode advertised */
+    ap2_remote_volume_cb_t remote_volume_cb;
+    void *remote_volume_userdata;
 
     /* Channel crypto. The event and DataStream keys derive from the pairing
      * secret of the RTSP session they belong to: 32 bytes after pair-verify,
@@ -1181,6 +1183,14 @@ void ap2_mrp_set_client_app_id(struct ap2_mrp_ctx *m, const char *app_id)
     m->client_app_id = app_id && *app_id ? mrp_strdup(app_id) : NULL;
 }
 
+void ap2_mrp_set_remote_volume_callback(
+    struct ap2_mrp_ctx *m, ap2_remote_volume_cb_t callback, void *userdata)
+{
+    if (!m) return;
+    m->remote_volume_cb = callback;
+    m->remote_volume_userdata = userdata;
+}
+
 static void mrp_emit_remote_command(
     struct ap2_mrp_ctx *m, ap2_remote_command_t command, int64_t value)
 {
@@ -1297,7 +1307,8 @@ static bool mrp_parse_numbered_command(const uint8_t *body, int body_len,
 
 static bool mrp_parse_remote_command(const uint8_t *body, int body_len,
                                      ap2_remote_command_t *command,
-                                     int64_t *command_value)
+                                     int64_t *command_value,
+                                     double *volume, bool *have_volume)
 {
     *command_value = -1;
     if (!body || body_len < 8 || !command ||
@@ -1314,17 +1325,31 @@ static bool mrp_parse_remote_command(const uint8_t *body, int body_len,
             body, (size_t)body_len, "value", value, sizeof(value)))
         value[0] = '\0';
 
-    if (strcmp(value, "play") == 0)
+    /* Preserve legacy semantics when both command representations are sent. */
+    bool modern = !ap2_bplist_get_root_string(
+        body, (size_t)body_len, "value", value, sizeof(value));
+    if (modern && !ap2_bplist_get_root_string(
+            body, (size_t)body_len, "modernMediaRemoteCommand", value, sizeof(value)))
+        return false;
+
+    if (!modern && strcmp(value, "dvlc") == 0) {
+        *have_volume = ap2_bplist_get_root_number(
+            body, (size_t)body_len, "volume", "params", volume) &&
+            *volume >= 0.0 && *volume <= 1.0;
+        return false;
+    }
+
+    if (strcmp(value, modern ? "0" : "play") == 0)
         *command = AP2_REMOTE_COMMAND_PLAY;
-    else if (strcmp(value, "paus") == 0)
+    else if (strcmp(value, modern ? "1" : "paus") == 0)
         *command = AP2_REMOTE_COMMAND_PAUSE;
-    else if (strcmp(value, "plps") == 0)
+    else if (strcmp(value, modern ? "2" : "plps") == 0)
         *command = AP2_REMOTE_COMMAND_PLAY_PAUSE;
     else if (strcmp(value, "stop") == 0)
         *command = AP2_REMOTE_COMMAND_STOP;
-    else if (strcmp(value, "nitm") == 0)
+    else if (strcmp(value, modern ? "4" : "nitm") == 0)
         *command = AP2_REMOTE_COMMAND_NEXT;
-    else if (strcmp(value, "pitm") == 0)
+    else if (strcmp(value, modern ? "5" : "pitm") == 0)
         *command = AP2_REMOTE_COMMAND_PREVIOUS;
     else if (strcmp(value, "spos") == 0) {
         /* Scrubbing on the receiver: set the playback position. */
@@ -1404,17 +1429,21 @@ static void mrp_log_event_command_body(const char *header,
         if (ap2_bplist_get_root_string(
                 body, (size_t)body_len, "type", type, sizeof(type)))
             mrp_event_log_text(safe_type, type);
-        if (ap2_bplist_get_root_string(
-                body, (size_t)body_len, "value", value, sizeof(value)))
+        const char *command_key = "value";
+        bool have_value = ap2_bplist_get_root_string(
+                body, (size_t)body_len, "value", value, sizeof(value));
+        if (have_value)
             mrp_event_log_text(safe_value, value);
+        else
+            command_key = "modernMediaRemoteCommand";
         if (ap2_bplist_get_root_string(
                 body, (size_t)body_len, "modernMediaRemoteCommand",
                 modern, sizeof(modern)))
             mrp_event_log_text(safe_modern, modern);
         if (safe_type[0] && safe_value[0]) {
             LOG_DEBUG("[MRP] event command content_type=%s content_length=%d "
-                      "type=%s value=%s",
-                      safe_content_type, body_len, safe_type, safe_value);
+                      "type=%s %s=%s",
+                      safe_content_type, body_len, safe_type, command_key, safe_value);
             return;
         }
         /* A command without a value names itself by number only. */
@@ -1501,11 +1530,14 @@ static bool mrp_process_event_requests(struct ap2_mrp_ctx *m)
         ap2_remote_command_t remote_command = AP2_REMOTE_COMMAND_PLAY;
         int64_t remote_value = -1;
         bool have_remote_command = false;
+        double remote_volume = 0.0;
+        bool have_remote_volume = false;
         if (is_command) {
             const uint8_t *body = m->event_plain + off + header_len;
             have_remote_command =
                 mrp_parse_remote_command(body, content_len, &remote_command,
-                                         &remote_value) &&
+                                         &remote_value,
+                                         &remote_volume, &have_remote_volume) &&
                 !mrp_ignore_wake_pause(m, remote_command, body, content_len);
             if (*loglevel >= lDEBUG)
                 mrp_log_event_command_body(header, body, content_len);
@@ -1537,6 +1569,8 @@ static bool mrp_process_event_requests(struct ap2_mrp_ctx *m)
                 m, (const uint8_t *)response, response_len);
         if (have_remote_command)
             mrp_emit_remote_command(m, remote_command, remote_value);
+        if (have_remote_volume && m->remote_volume_cb)
+            m->remote_volume_cb(remote_volume, m->remote_volume_userdata);
         if (!response_ok) {
             LOG_ERROR("[MRP] event response send failed");
             return false;

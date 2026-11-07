@@ -527,9 +527,11 @@ bool ap2cl_clear_mrp_artwork(struct ap2cl_s *p,
 bool ap2cl_set_progress(struct ap2cl_s *p, int elapsed_s, int duration_s);
 
 /* Push the current now-playing state and any pending MediaRemote extended
- * metadata over POST /command. Enabled for pair-verified native sessions;
- * CLIAIRPLAY_MRP=0 disables it. Returns the HTTP status, 0 on registration
- * failure, or -1 when the push does not apply to this session. */
+ * metadata over POST /command. Enabled for encrypted native sessions advertising
+ * MetadataFeatures_3 (bit 50); CLIAIRPLAY_MRP=0 disables it. Returns the HTTP
+ * status, a transport error, or -1 when the push does not apply. Refusal of a
+ * full now-playing body stops publication for this session; lean refusal first
+ * tries the full shape. */
 int ap2cl_mrp_push(struct ap2cl_s *p);
 
 /* Same, but with the timeline-correction body shape (see
@@ -540,7 +542,7 @@ int ap2cl_mrp_push_progress(struct ap2cl_s *p);
 ap2_mrp_push_result_t ap2cl_mrp_push_ex(struct ap2cl_s *p);
 
 /* Status of the type-130 MRP data channel (path B) for the [STATUS] mrp line:
- * -1 = not attempted (non-Apple / not pair-verified), 0 = attempted but not up,
+ * -1 = not attempted (not negotiated or disabled), 0 = attempted but not up,
  * 1 = channel established. */
 int ap2cl_mrp_channel_status(struct ap2cl_s *p);
 
@@ -620,6 +622,12 @@ void ap2cl_set_client_name(struct ap2cl_s *p, const char *name);
  * receiver. */
 void ap2cl_set_client_app_id(struct ap2cl_s *p, const char *app_id);
 
+/* Set the shared playback-group identity before connecting. uuid must be a
+ * canonical 36-character hexadecimal UUID with hyphens (either case).
+ * Returns false for malformed UUIDs or an already connecting/connected client.
+ * Without this setter solo playback gets a random group UUID per session. */
+bool ap2cl_set_group_uuid(struct ap2cl_s *p, const char *uuid);
+
 /* Return the requested format and the /info-advertised format capabilities
  * (populated by the native flow's GET /info; zeroed otherwise). */
 void ap2cl_format_capabilities(struct ap2cl_s *p,
@@ -629,6 +637,11 @@ void ap2cl_format_capabilities(struct ap2cl_s *p,
  * before ap2cl_connect(); the callback remains fixed for that session. */
 void ap2cl_set_remote_command_callback(
     struct ap2cl_s *p, ap2_remote_command_cb_t callback, void *userdata);
+
+/* Receive remote receiver volume as a normalized 0..1 value, without sending
+ * a SET_PARAMETER echo. Configure before connecting, as for remote commands. */
+void ap2cl_set_remote_volume_callback(
+    struct ap2cl_s *p, ap2_remote_volume_cb_t callback, void *userdata);
 
 /*
  * Get the effective playback lead and the receiver-reported buffering window.
