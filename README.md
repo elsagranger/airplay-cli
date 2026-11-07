@@ -388,8 +388,8 @@ Native Apple sessions (pair-verified or transient) and encrypted receivers
 advertising feature bit 50 send MediaRemote updates through `POST /command`.
 Legacy metadata sends follow the receiver's advertised capabilities. A refusal
 of a full now-playing push disables further publication for that session, not
-audio or event acknowledgements. The reverse event socket is optional for
-outbound now-playing.
+audio or event acknowledgements. Progress falls back to legacy SET_PARAMETER
+when advertised. The reverse event socket is optional for outbound now-playing.
 
 HomePod native PTP sessions and receivers advertising feature bit 50 declare
 control relay support. `CLIAIRPLAY_CONTROL_RELAY=0` disables that declaration;
