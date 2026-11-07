@@ -49,6 +49,10 @@ void ap2_mrp_set_remote_volume_callback(
  * NULL or empty names none (the default). Takes effect on the next build. */
 void ap2_mrp_set_client_app_id(struct ap2_mrp_ctx *m, const char *app_id);
 
+/* Receive absolute seek requests in seconds. Set before attaching events. */
+void ap2_mrp_set_remote_seek_callback(
+    struct ap2_mrp_ctx *m, ap2_remote_seek_cb_t callback, void *userdata);
+
 typedef enum {
     AP2_MRP_PLAYBACK_PLAYING = 1,
     AP2_MRP_PLAYBACK_PAUSED = 2,
