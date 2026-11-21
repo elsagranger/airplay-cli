@@ -366,9 +366,18 @@ def inspect_sequence(receiver, group):
     assert nowplaying[prefix + 'Duration'] == 180.0
     assert nowplaying[prefix + 'PlaybackRate'] == 0.0
     assert isinstance(nowplaying[prefix + 'UniqueIdentifier'], int)
-    assert nowplaying[prefix + 'ArtworkMIMEType'] == 'image/jpeg'
+    # The item goes out first; Apple TV renders artwork in a separate update.
+    assert prefix + 'ArtworkData' not in nowplaying
+    rows = receiver.wait(lambda rows: any(
+        prefix + 'ArtworkData' in root['params']['params']
+        for root in commands(rows) if root.get('type') == 'updateMRNowPlayingInfo'))
+    artwork_info = next(root['params']['params'] for root in commands(rows)
+                        if root.get('type') == 'updateMRNowPlayingInfo'
+                        and prefix + 'ArtworkData' in root['params']['params'])
     artwork = Path(__file__).parent / 'fixtures' / 'sof1-8bit-dqt16.jpg'
-    assert nowplaying[prefix + 'ArtworkData'] == artwork.read_bytes()
+    assert artwork_info[prefix + 'ArtworkMIMEType'] == 'image/jpeg'
+    assert artwork_info[prefix + 'ArtworkData'] == artwork.read_bytes()
+    assert artwork_info[prefix + 'UniqueIdentifier'] == nowplaying[prefix + 'UniqueIdentifier']
     return setup['sessionUUID']
 
 

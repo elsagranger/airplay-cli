@@ -5596,7 +5596,8 @@ static bool ap2_mrp_session_eligible(bool encrypted, bool stored_credentials,
                                      bool apple_model, uint64_t features)
 {
     return encrypted &&
-        (stored_credentials || apple_model || AP2_FEAT(features, AP2_FEAT_METADATA_MRP));
+        (apple_model || AP2_FEAT(features, AP2_FEAT_METADATA_MRP) ||
+         (stored_credentials && !features));
 }
 
 /* Lazily create MediaRemote for eligible native sessions. Reverse event
@@ -5680,9 +5681,12 @@ static int ap2_mrp_post_command(struct ap2cl_s *p,
     LOG_INFO("[MRP] /command %s -> %d (%d-byte body)", tag, status, body_len);
     if (status < 200 || status >= 300)
         ap2_log_response_body(tag, resp, resp_len);
-    /* Only refusal of the full now-playing shape means the bridge is
-     * unsupported. Lean refusal tries full; other errors keep their status. */
-    if (status >= 300 && builder == ap2_mrp_build_nowplaying_command) {
+    /* A receiver that refuses initial now-playing does not support this
+     * publication path. Once registered, do not disable controls because a
+     * later artwork or progress update was rejected. */
+    if (status >= 300 && !p->mrp_extended_registered &&
+        (builder == ap2_mrp_build_nowplaying_command ||
+         builder == ap2_mrp_build_nowplaying_item_command)) {
         atomic_store(&p->mrp_rejected, true);
         LOG_WARN("[MRP] receiver refused /command (%d); disabling MRP for this session", status);
     }
@@ -6180,7 +6184,6 @@ bool ap2cl_set_artwork(struct ap2cl_s *p, const char *content_type, int size,
     if (have_mrp) {
         ap2_mrp_push_result_t result = ap2cl_mrp_push_serialized(p);
         if (mrp_push) *mrp_push = result;
-        dmap_ok = dmap_ok && ap2_mrp_status_ok(result.overall_status);
     }
     pthread_mutex_unlock(&p->mrp_publish_lock);
     return dmap_ok;

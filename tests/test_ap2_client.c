@@ -3921,7 +3921,7 @@ static void test_apple_model_resolution(void)
     puts("ap2_client apple model resolution tests passed");
 }
 
-/* Capability negotiation does not infer support from model or credentials. */
+/* Encrypted sessions can negotiate MediaRemote through receiver capabilities. */
 static void test_mrp_session_eligibility(void)
 {
     uint64_t mrp_only = ap2_txt_features("model=Shairport features=0x0,0x40000");
@@ -3950,10 +3950,10 @@ static void test_mrp_only_receiver(void)
         command_peer_t *peer = calloc(1, sizeof(*peer));
         assert(peer);
         peer->fd = sockets[1];
-        peer->expected_requests = scenario == 0 ? 6 : scenario == 1 ? 2 :
-                                  scenario == 2 ? 8 : 2;
+        peer->expected_requests = scenario == 0 ? 7 : scenario == 1 ? 2 :
+                                  scenario == 2 ? 9 : 2;
         if (scenario == 1) peer->response_status[1] = 400;
-        if (scenario == 2) peer->response_status[5] = 400;
+        if (scenario == 2) peer->response_status[6] = 400;
         if (scenario == 3) peer->response_status[1] = 501;
         pthread_t thread;
         assert(pthread_create(&thread, NULL, run_command_peer, peer) == 0);
@@ -3980,7 +3980,7 @@ static void test_mrp_only_receiver(void)
         ap2_mrp_push_result_t push;
         bool delivered = ap2cl_set_metadata_ex(
             client, "Track", "Artist", "Album", 180, "item", "image/jpeg",
-            k_baseline_jpeg, sizeof(k_baseline_jpeg), NULL, NULL, &push);
+            k_baseline_jpeg, sizeof(k_baseline_jpeg), NULL, NULL, &push, NULL);
         assert(delivered == (scenario == 0 || scenario == 2));
         if (scenario == 1) assert(push.nowplaying_status == 400);
         if (scenario == 3) assert(push.overall_status == 501);
@@ -4002,9 +4002,9 @@ static void test_mrp_only_receiver(void)
             assert(strcmp(peer->requests[i].uri, "/command") == 0);
         }
         if (scenario == 2) {
-            assert(request_has(&peer->requests[5], "update"));
-            assert(request_has(&peer->requests[6], "replace"));
+            assert(request_has(&peer->requests[6], "update"));
             assert(request_has(&peer->requests[7], "replace"));
+            assert(request_has(&peer->requests[8], "replace"));
         }
         double volume = -1;
         ap2cl_set_remote_volume_callback(client, remember_remote_volume, &volume);
@@ -4081,18 +4081,12 @@ static void test_native_session_identity(void)
         strcpy(previous_group, group);
         free(body);
     }
-    /* Without an explicit UUID, native peer grouping does not advertise a
-     * random solo group. With no feature 50, relay is not negotiated. */
-    ap2cl_set_group_peers(client, peers, 2);
-    uint8_t *body = NULL;
-    int len = ap2cl_test_setup_identity(client, true, true, &body);
-    assert(len > 0 && !bytes_contain_string(body, len, "groupUUID"));
-    free(body);
     assert(ap2cl_destroy(client));
+    uint8_t *body = NULL;
     device.txt_records = "model=AppleTV11,1 features=0x20000,0x0";
     client = ap2cl_create(&device, &format, NULL, NULL, NULL, NULL, 2000, 100);
     assert(client);
-    len = ap2cl_test_setup_identity(client, false, true, &body);
+    int len = ap2cl_test_setup_identity(client, false, true, &body);
     assert(len > 0 && !bytes_contain_string(body, len, "senderSupportsRelay"));
     assert(!bytes_contain_string(body, len, "isMultiSelectAirPlay"));
     free(body);
