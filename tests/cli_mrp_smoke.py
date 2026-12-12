@@ -349,9 +349,14 @@ def inspect_sequence(receiver, group):
         assert info[42].decode().upper() == group.upper()
     supported = sequence[2]['params']['mrSupportedCommandsFromSender']
     entries = [plistlib.loads(item) for item in supported]
-    assert {entry['kCommandInfoCommandKey'] for entry in entries} == {0, 1, 2, 4, 5, 24}, entries
-    assert all(entry['kCommandInfoEnabledKey'] is True for entry in entries)
-    seek = next(entry for entry in entries if entry['kCommandInfoCommandKey'] == 24)
+    by_code = {entry['kCommandInfoCommandKey']: entry for entry in entries}
+    # The default controls offer play/pause (with the toggle), next, previous and
+    # seek; seek brings the scan commands and the disabled interval commands.
+    assert {0, 1, 2, 4, 5, 24} <= set(by_code), entries
+    assert all(by_code[code]['kCommandInfoEnabledKey'] is True for code in (0, 1, 2, 4, 5, 24))
+    assert {code for code, entry in by_code.items()
+            if entry['kCommandInfoEnabledKey'] is False} == {17, 18}, entries
+    seek = by_code[24]
     assert seek['kCommandInfoOptionsKey']['kMRMediaRemoteCommandInfoCanBeControlledByScrubbingKey'] is True
     assert seek['kCommandInfoOptionsKey']['kMRMediaRemoteCommandInfoSupportsReferencePosition'] is False
     client = protobuf(sequence[4]['params']['mrNowPlayingClient'])

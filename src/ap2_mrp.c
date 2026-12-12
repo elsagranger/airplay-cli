@@ -1356,10 +1356,25 @@ static bool mrp_parse_remote_command(const uint8_t *body, int body_len,
 
     if ((!modern && strcmp(value, "spos") == 0) ||
         (modern && (strcmp(value, "24") == 0 || modern_number == 24))) {
+        /* Scrubbing on the receiver: set the playback position. */
+        double seconds = -1;
+        if (!ap2_bplist_find_number(body, (size_t)body_len,
+                                    MRP_SEEK_POSITION_KEY, &seconds) ||
+            !isfinite(seconds) || seconds < 0 ||
+            seconds > MRP_SEEK_POSITION_MAX_SECONDS) {
+            mrp_warn_unusable_command(
+                "set-position command without a usable position",
+                body, body_len);
+            return false;
+        }
+        *command = AP2_REMOTE_COMMAND_SEEK;
+        *command_value = (int64_t)(seconds * 1000.0 + 0.5);
+        /* The absolute seek callback reads the position from the root or its
+         * params dict only, in seconds. */
         *have_seek = ap2_bplist_get_root_number(
-            body, (size_t)body_len, "kMRMediaRemoteOptionPlaybackPosition", "params", position) &&
+            body, (size_t)body_len, MRP_SEEK_POSITION_KEY, "params", position) &&
             isfinite(*position) && *position >= 0.0;
-        return false;
+        return true;
     }
 
     if (strcmp(value, modern ? "0" : "play") == 0 || modern_number == 0)
@@ -1374,21 +1389,7 @@ static bool mrp_parse_remote_command(const uint8_t *body, int body_len,
         *command = AP2_REMOTE_COMMAND_NEXT;
     else if (strcmp(value, modern ? "5" : "pitm") == 0 || modern_number == 5)
         *command = AP2_REMOTE_COMMAND_PREVIOUS;
-    else if (strcmp(value, "spos") == 0) {
-        /* Scrubbing on the receiver: set the playback position. */
-        double seconds = -1;
-        if (!ap2_bplist_find_number(body, (size_t)body_len,
-                                    MRP_SEEK_POSITION_KEY, &seconds) ||
-            !isfinite(seconds) || seconds < 0 ||
-            seconds > MRP_SEEK_POSITION_MAX_SECONDS) {
-            mrp_warn_unusable_command(
-                "set-position command without a usable position",
-                body, body_len);
-            return false;
-        }
-        *command = AP2_REMOTE_COMMAND_SEEK;
-        *command_value = (int64_t)(seconds * 1000.0 + 0.5);
-    } else if (strcmp(value, "skpf") == 0 || strcmp(value, "skpb") == 0) {
+    else if (strcmp(value, "skpf") == 0 || strcmp(value, "skpb") == 0) {
         /* Siri on the receiver: skip forward or back by an interval. */
         double seconds = -1;
         if (!ap2_bplist_find_number(body, (size_t)body_len,
