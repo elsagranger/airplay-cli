@@ -1090,6 +1090,8 @@ static void test_volume_events(const uint8_t secret[KEY_SIZE])
         secret, sockets[0], capture_remote_command, &commands);
     struct volume_capture capture = {.fd = sockets[1], .key = sender_key};
     ap2_mrp_set_remote_volume_callback(mrp, capture_remote_volume, &capture);
+    /* Bare pauses right after attach are wake pauses (test_wake_pause). */
+    ap2_mrp_test_age_event_channel(mrp, 30000);
 
     enum { NUMBER_REAL, NUMBER_INT, NUMBER_BOOL, NUMBER_STRING, NUMBER_NONE,
            NUMBER_DICT };
@@ -1213,8 +1215,8 @@ static void test_modern_transport_events(const uint8_t secret[KEY_SIZE])
         {"4", NULL, 0, AP2_REMOTE_COMMAND_NEXT},
         {"5", NULL, 0, AP2_REMOTE_COMMAND_PREVIOUS},
         {"0", "paus", 0, AP2_REMOTE_COMMAND_PAUSE},
-        {"0", "unknown", 0, -1},
-        {"3", NULL, 0, -1},
+        {"0", "unknown", 0, AP2_REMOTE_COMMAND_PLAY},
+        {"3", NULL, 0, AP2_REMOTE_COMMAND_STOP},
         {"6", NULL, 0, -1},
         {"-1", NULL, 0, -1},
         {"00", NULL, 0, -1},
@@ -1227,6 +1229,7 @@ static void test_modern_transport_events(const uint8_t secret[KEY_SIZE])
         {"2", NULL, 1, AP2_REMOTE_COMMAND_PLAY_PAUSE},
         {"4", NULL, 1, AP2_REMOTE_COMMAND_NEXT},
         {"5", NULL, 1, AP2_REMOTE_COMMAND_PREVIOUS},
+        {"3", NULL, 1, AP2_REMOTE_COMMAND_STOP},
         {"-1", NULL, 1, -1},
         {"24", NULL, 0, -1},
         {"0", NULL, 2, -1},
@@ -1246,6 +1249,8 @@ static void test_modern_transport_events(const uint8_t secret[KEY_SIZE])
     struct command_capture capture = {0};
     struct ap2_mrp_ctx *mrp = create_mrp_with_callback(
         secret, sockets[0], capture_remote_command, &capture);
+    /* Bare pauses right after attach are wake pauses (test_wake_pause). */
+    ap2_mrp_test_age_event_channel(mrp, 30000);
     int expected_count = 0;
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         ap2_pl_node *root = ap2_pl_dict();

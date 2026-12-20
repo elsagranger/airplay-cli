@@ -1383,7 +1383,7 @@ static bool mrp_parse_remote_command(const uint8_t *body, int body_len,
         *command = AP2_REMOTE_COMMAND_PAUSE;
     else if (strcmp(value, modern ? "2" : "plps") == 0 || modern_number == 2)
         *command = AP2_REMOTE_COMMAND_PLAY_PAUSE;
-    else if (strcmp(value, "stop") == 0)
+    else if (strcmp(value, modern ? "3" : "stop") == 0 || modern_number == 3)
         *command = AP2_REMOTE_COMMAND_STOP;
     else if (strcmp(value, modern ? "4" : "nitm") == 0 || modern_number == 4)
         *command = AP2_REMOTE_COMMAND_NEXT;

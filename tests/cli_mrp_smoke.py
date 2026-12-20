@@ -271,13 +271,17 @@ class Receiver:
             raise self.error
 
 
+CLIENT_APP_ID = 'io.music-assistant.companion'
+
+
 class Cli:
     def __init__(self, binary, receiver, directory, features, group=None, enabled=True):
         self.pipe = Path(directory) / ('command-' + uuid4().hex)
         args = [str(binary), '--protocol', 'airplay2', '--timing', 'ntp',
                 '--port', str(receiver.control.getsockname()[1]), '--auth', receiver.credentials,
                 '--txt', f'model=TestReceiver features={features}', '--cmdpipe', str(self.pipe),
-                '--debug', '3', '--dacp', '0011223344556677']
+                '--debug', '3', '--dacp', '0011223344556677',
+                '--client-app-id', CLIENT_APP_ID]
         if group:
             args += ['--group-uuid', group]
         args += ['127.0.0.1']
@@ -360,7 +364,7 @@ def inspect_sequence(receiver, group):
     assert seek['kCommandInfoOptionsKey']['kMRMediaRemoteCommandInfoCanBeControlledByScrubbingKey'] is True
     assert seek['kCommandInfoOptionsKey']['kMRMediaRemoteCommandInfoSupportsReferencePosition'] is False
     client = protobuf(sequence[4]['params']['mrNowPlayingClient'])
-    assert client[2] == b'com.apple.Music'
+    assert client[2] == CLIENT_APP_ID.encode()
     wrapper = sequence[1]['params']
     assert wrapper['type'] == 'npi-text' and wrapper['mergePolicy'] == 'replace'
     nowplaying = wrapper['params']
@@ -401,16 +405,20 @@ def run(binary):
                          f'DURATION=180\nARTWORKFILE={artwork.resolve()}\nACTION=SENDMETA')
                 sessions.append(inspect_sequence(receiver, group))
                 # Every control traverses a real reverse TCP socket and AEAD frames.
+                # A pause without a sender this soon after attach is an Apple TV
+                # waking up and is ignored, so every event names its sender.
+                sender = {'params': {'kMRMediaRemoteOptionSenderID': 'SenderDevice = <iPhone>'}}
                 for value, expected in [('play', 'play'), ('paus', 'pause'), ('plps', 'play_pause'),
                                         ('nitm', 'next'), ('pitm', 'previous')]:
-                    receiver.event(value)
+                    receiver.event(value, **sender)
                     cli.wait(f'[EVENT] remote command={expected}')
                 for code, expected in [('0', 'play'), ('1', 'pause'), ('2', 'play_pause'),
                                        ('4', 'next'), ('5', 'previous'), (0, 'play'), (1, 'pause'),
                                        (2, 'play_pause'), (4, 'next'), (5, 'previous')]:
                     with cli.condition:
                         before = len(cli.lines)
-                    receiver.event(type='sendMediaRemoteCommand', modernMediaRemoteCommand=code)
+                    receiver.event(type='sendMediaRemoteCommand', modernMediaRemoteCommand=code,
+                                   **sender)
                     with cli.condition:
                         assert cli.condition.wait_for(
                             lambda: any(f'[EVENT] remote command={expected}' in line
